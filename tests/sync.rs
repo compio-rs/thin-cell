@@ -14,11 +14,43 @@ testcases!();
 #[test]
 fn test_send_sync_bounds() {
     fn assert_mt<T: Send + Sync>() {}
+    fn assert_send<T: Send>() {}
 
     assert_mt::<ThinCell<i32>>();
     assert_mt::<ThinCell<String>>();
     assert_mt::<ThinCell<[u8]>>();
     assert_mt::<ThinCell<dyn std::fmt::Debug + Send + Sync>>();
+
+    assert_mt::<Ref<'_, i32>>();
+    assert_mt::<Ref<'_, [u8]>>();
+    assert_mt::<Ref<'_, dyn std::fmt::Debug + Send + Sync>>();
+    assert_send::<Ref<'_, Cell<i32>>>();
+}
+
+#[test]
+fn test_ref_send_and_sync() {
+    let cell = ThinCell::new(String::from("init"));
+
+    thread::scope(|s| {
+        let mut guard = cell.borrow();
+        s.spawn(move || {
+            guard.push_str("-updated");
+            drop(guard);
+        })
+        .join()
+        .unwrap();
+    });
+    assert_eq!(&*cell.borrow(), "init-updated");
+
+    let guard = cell.borrow();
+    let guard_ref = &guard;
+    thread::scope(|s| {
+        let h1 = s.spawn(move || guard_ref.len());
+        let h2 = s.spawn(move || guard_ref.as_str());
+        assert_eq!(h1.join().unwrap(), "init-updated".len());
+        assert_eq!(h2.join().unwrap(), "init-updated");
+    });
+    drop(guard);
 }
 
 #[test]

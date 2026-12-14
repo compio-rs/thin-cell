@@ -46,8 +46,7 @@ macro_rules! thin_cell {
 
         /// A mutable guard returned by [`ThinCell::borrow`]
         pub struct Ref<'a, T: ?Sized> {
-            value: &'a mut T,
-            state: &'a State,
+            inner: &'a Inner<T>,
         }
 
         /// A weak reference to a [`ThinCell`] that doesn't prevent dropping.
@@ -227,15 +226,7 @@ macro_rules! thin_cell {
             pub fn borrow(&self) -> Ref<'_, T> {
                 let inner = self.inner();
                 inner.state.borrow();
-
-                // SAFETY: We have exclusive access via borrow flag and block further access
-                // with `Ordering::Acquire`/`Release` pair.
-                let value = unsafe { &mut *inner.data.get() };
-
-                Ref {
-                    value,
-                    state: &inner.state,
-                }
+                Ref { inner }
             }
 
             /// Attempts to borrow the value mutably.
@@ -261,15 +252,7 @@ macro_rules! thin_cell {
                 if !inner.state.try_borrow() {
                     return None;
                 }
-
-                // SAFETY: We have exclusive access via borrow flag and block further access
-                // with `Ordering::Acquire`/`Release` pair.
-                let value = unsafe { &mut *inner.data.get() };
-
-                Some(Ref {
-                    value,
-                    state: &inner.state,
-                })
+                Some(Ref { inner })
             }
 
             /// Get a mutable reference to the inner value without any checks.
@@ -487,7 +470,7 @@ macro_rules! thin_cell {
 
         impl<'a, T: ?Sized> Drop for Ref<'a, T> {
             fn drop(&mut self) {
-                self.state.unborrow();
+                self.inner.state.unborrow();
             }
         }
 
@@ -495,13 +478,17 @@ macro_rules! thin_cell {
             type Target = T;
 
             fn deref(&self) -> &T {
-                self.value
+                // SAFETY: `Ref` holds the exclusive borrow bit until `Drop`, and `&self`
+                // prevents concurrent `&mut T` creation via `DerefMut`.
+                unsafe { &*self.inner.data.get() }
             }
         }
 
         impl<'a, T: ?Sized> DerefMut for Ref<'a, T> {
             fn deref_mut(&mut self) -> &mut T {
-                self.value
+                // SAFETY: `Ref` holds the exclusive borrow bit until `Drop`, and `&mut self`
+                // guarantees exclusive access to this guard.
+                unsafe { &mut *self.inner.data.get() }
             }
         }
 
