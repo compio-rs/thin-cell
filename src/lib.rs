@@ -31,9 +31,9 @@ macro_rules! thin_cell {
         /// This should not be used except in unsize coercion solely as a type.
         #[repr(C)]
         pub struct Inner<T: ?Sized> {
-            // metadata MUST be at offset 0 so that `*mut Inner<T>` is also a valid `*mut usize`
-            // points to the metadata
-            metadata: usize,
+            // `metadata` MUST be at offset 0 so `*mut Inner<T>` is also a valid `*mut Metadata`
+            // pointing to the metadata.
+            metadata: Metadata,
             state: State,
             data: UnsafeCell<T>,
         }
@@ -69,7 +69,7 @@ macro_rules! thin_cell {
             /// Creates a new `ThinCell` wrapping the given data.
             pub fn new(data: T) -> Self {
                 let alloc = Box::new(Inner {
-                    metadata: 0,
+                    metadata: Metadata::ZERO,
                     state: State::new(),
                     data: UnsafeCell::new(data),
                 });
@@ -151,12 +151,8 @@ macro_rules! thin_cell {
                     // SAFETY: pointer returned by `self.ptr` is valid, and `metadata` is at offset
                     // 0 of `Inner<T>`, which is guaranteed by `repr(C)` and the definition of
                     // `Inner<T>`
-                    let metadata = unsafe { *(ptr as *const usize) };
+                    let metadata = unsafe { *(ptr as *const Metadata) };
 
-                    // Miri will complain about this:
-                    // - https://github.com/thepowersgang/stack_dst-rs/issues/14
-                    // - https://github.com/uazu/stakker/blob/5821c30409c19ca9167808b669c928c94bc5f177/src/queue/flat.rs#L14-L17
-                    // But this should be sound as per Rust's fat pointer and metadata construction
                     FatPtr { ptr, metadata }.into_ptr()
                 }
             }
@@ -356,7 +352,7 @@ macro_rules! thin_cell {
                 let FatPtr { ptr, metadata } = FatPtr::from_ptr::<Inner<U>>(fat_ptr);
 
                 // SAFETY: `Inner` is `repr(C)` and has `metadata` at offset 0
-                unsafe { *(old_ptr as *mut usize) = metadata };
+                unsafe { *(old_ptr as *mut Metadata) = metadata };
 
                 ThinCell {
                     // SAFETY: `ptr` is valid as it comes from `self`
@@ -585,7 +581,7 @@ macro_rules! thin_cell {
                     unsafe { *ptr_ref }
                 } else {
                     // UNSIZED CASE: Read metadata
-                    let metadata = unsafe { *(ptr as *const usize) };
+                    let metadata = unsafe { *(ptr as *const Metadata) };
                     FatPtr { ptr, metadata }.into_ptr()
                 }
             }
