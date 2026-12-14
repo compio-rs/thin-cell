@@ -36,3 +36,12 @@ jobs:
       - name: Test on ${{ matrix.toolchain }}
         shell: bash
         run: cargo +${{ matrix.toolchain }} test --all-features
+
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust Toolchain
+        run: rustup toolchain install nightly --profile minimal --component miri,rust-src
+      - name: Test with Miri
+        run: cargo +nightly miri test --all-features
